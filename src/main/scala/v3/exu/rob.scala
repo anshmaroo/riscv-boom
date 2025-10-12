@@ -282,6 +282,7 @@ class Rob(
     val uop        = new MicroOp()
     val exception  = Bool()
   }
+
   val debug_entry = Wire(Vec(numRobEntries, new DebugRobBundle))
   debug_entry := DontCare // override in statements below
 

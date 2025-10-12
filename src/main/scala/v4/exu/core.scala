@@ -312,6 +312,7 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
   // (only used for printf and vcd dumps - the actual counters are in the CSRFile)
   val debug_tsc_reg = RegInit(0.U(xLen.W))
   val debug_irt_reg = RegInit(0.U(xLen.W))
+  val debug_cycle_reg = RegInit(0.U(xLen.W))
   val debug_brs     = RegInit(VecInit(Seq.fill(5) { 0.U(xLen.W) }))
   val debug_jals    = RegInit(VecInit(Seq.fill(5) { 0.U(xLen.W) }))
   val debug_jalrs   = RegInit(VecInit(Seq.fill(5) { 0.U(xLen.W) }))
@@ -340,8 +341,10 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
 
   debug_tsc_reg := debug_tsc_reg + 1.U
   debug_irt_reg := debug_irt_reg + PopCount(rob.io.commit.arch_valids.asUInt)
+  debug_cycle_reg := debug_cycle_reg + 1.U
   dontTouch(debug_tsc_reg)
   dontTouch(debug_irt_reg)
+  dontTouch(debug_cycle_reg)
 
   //****************************************
   // Print-out information about the machine
@@ -1301,7 +1304,8 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
       }
 
       when (rob.io.commit.arch_valids(w)) {
-        printf("%d 0x%x ",
+        printf("[%d] %d 0x%x ",
+          debug_cycle_reg,
           priv,
           Sext(rob.io.commit.uops(w).debug_pc(vaddrBits-1,0), xLen))
         printf_inst(rob.io.commit.uops(w))

@@ -39,6 +39,7 @@ import freechips.rocketchip.tile.{TraceBundle}
 import freechips.rocketchip.rocket.{Causes, PRV, TracedInstruction}
 import freechips.rocketchip.util.{Str, UIntIsOneOf, CoreMonitorBundle}
 import freechips.rocketchip.devices.tilelink.{PLICConsts, CLINTConsts}
+import freechips.rocketchip.trace._
 
 import boom.v3.common._
 import boom.v3.ifu.{GlobalHistory, HasBoomFrontendParameters}
@@ -51,6 +52,8 @@ import boom.v3.util._
 class BoomCore()(implicit p: Parameters) extends BoomModule
   with HasBoomFrontendParameters // TODO: Don't add this trait
 {
+  def traceIngressParams = TraceCoreParams(nGroups = 1, iretireWidth = coreParams.retireWidth, 
+                                            xlen = coreParams.xLen, iaddrWidth = coreParams.xLen)
   val io = IO(new Bundle {
     val hartid = Input(UInt(hartIdLen.W))
     val interrupts = Input(new freechips.rocketchip.rocket.CoreInterrupts(false))
@@ -61,6 +64,9 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
     val ptw_tlb = new freechips.rocketchip.rocket.TLBPTWIO()
     val trace = Output(new TraceBundle)
     val fcsr_rm = UInt(freechips.rocketchip.tile.FPConstants.RM_SZ.W)
+    val trace_core_ingress = if (boomParams.enableTraceCoreIngress) Some(Output(new TraceCoreInterface(traceIngressParams))) else None
+    val traceStall = Input(Bool())
+
   })
 
   io.ptw_tlb := DontCare
@@ -1341,6 +1347,7 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
 
 
   if (COMMIT_LOG_PRINTF) {
+    require(COMMIT_LOG_PRINTF, "enableCommitLogPrintf is false for this build")
     var new_commit_cnt = 0.U
 
     for (w <- 0 until coreWidth) {
@@ -1355,23 +1362,35 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
         }
       }
 
+      def printf_dasm_inst(uop: MicroOp) = {
+        when (uop.is_rvc) {
+          printf("DASM(%x)\n", uop.debug_inst(15,0))
+        } .otherwise {
+          printf("DASM(%x)\n", uop.debug_inst)
+        }
+      }
+
       when (rob.io.commit.arch_valids(w)) {
-        printf("%d 0x%x ",
+        printf("0x%x %d 0x%x ",
+          debug_tsc_reg,  
           priv,
           Sext(rob.io.commit.uops(w).debug_pc(vaddrBits-1,0), xLen))
         printf_inst(rob.io.commit.uops(w))
         when (rob.io.commit.uops(w).dst_rtype === RT_FIX && rob.io.commit.uops(w).ldst =/= 0.U) {
-          printf(" x%d 0x%x\n",
+          printf(" x%d 0x%x ",
             rob.io.commit.uops(w).ldst,
             rob.io.commit.debug_wdata(w))
         } .elsewhen (rob.io.commit.uops(w).dst_rtype === RT_FLT) {
-          printf(" f%d 0x%x\n",
+          printf(" f%d 0x%x ",
             rob.io.commit.uops(w).ldst,
             rob.io.commit.debug_wdata(w))
         } .otherwise {
-          printf("\n")
+          printf(" ")
         }
+        printf_dasm_inst(rob.io.commit.uops(w))
       }
+
+      
     }
   } else if (BRANCH_PRINTF) {
     val debug_ghist = RegInit(0.U(globalHistoryLength.W))
@@ -1444,6 +1463,34 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
   io.trace.time := csr.io.time
   io.trace.insns map (t => t.valid := false.B)
   io.trace.custom.get.asInstanceOf[BoomTraceBundle].rob_empty := rob.io.empty
+
+  //-------------------------------------------------------------
+  //-------------------------------------------------------------
+  // **** Trace Core Ingress ****
+  //-------------------------------------------------------------
+  //-------------------------------------------------------------
+
+  if (boomParams.enableTraceCoreIngress) {
+    val trace_ingress = Module(new TraceCoreIngress(traceIngressParams))
+
+    trace_ingress.io.in.valid         := rob.io.commit.arch_valids.asUInt.orR
+    trace_ingress.io.in.taken         := rob.io.commit.uops.map(_.taken).reduce(_||_)
+    trace_ingress.io.in.is_branch     := rob.io.commit.uops.map(_.is_br).reduce(_||_)
+    trace_ingress.io.in.is_jal        := rob.io.commit.uops.map(_.is_jal).reduce(_||_)
+    trace_ingress.io.in.is_jalr       := rob.io.commit.uops.map(_.is_jalr).reduce(_||_)
+    trace_ingress.io.in.is_compressed := rob.io.commit.uops.map(_.is_rvc).reduce(_||_)
+    trace_ingress.io.in.insn          := rob.io.commit.debug_insts(0)
+    trace_ingress.io.in.pc            := rob.io.commit.uops(0).debug_pc
+    trace_ingress.io.in.interrupt     := rob.io.com_xcpt.valid && rob.io.com_xcpt.bits.cause(xLen - 1)
+    trace_ingress.io.in.exception     := rob.io.com_xcpt.valid && !rob.io.com_xcpt.bits.cause(xLen - 1)
+    trace_ingress.io.in.trap_return   := csr.io.trap_return
+
+    io.trace_core_ingress.get.group(0) <> trace_ingress.io.out
+    io.trace_core_ingress.get.priv  := csr.io.status.prv
+    io.trace_core_ingress.get.tval  := csr.io.tval
+    io.trace_core_ingress.get.cause := csr.io.cause
+    io.trace_core_ingress.get.time  := csr.io.time
+  }
 
   if (trace) {
     for (w <- 0 until coreWidth) {
