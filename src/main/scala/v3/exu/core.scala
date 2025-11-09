@@ -52,7 +52,7 @@ import boom.v3.util._
 class BoomCore()(implicit p: Parameters) extends BoomModule
   with HasBoomFrontendParameters // TODO: Don't add this trait
 {
-  def traceIngressParams = TraceCoreParams(nGroups = 1, iretireWidth = coreParams.retireWidth, 
+  def traceIngressParams = TraceCoreParams(nGroups = coreParams.retireWidth, iretireWidth = coreParams.retireWidth, 
                                             xlen = coreParams.xLen, iaddrWidth = coreParams.xLen)
   val io = IO(new Bundle {
     val hartid = Input(UInt(hartIdLen.W))
@@ -1471,25 +1471,28 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
   //-------------------------------------------------------------
 
   if (boomParams.enableTraceCoreIngress) {
-    val trace_ingress = Module(new TraceCoreIngress(traceIngressParams))
+    for (i <- 0 until coreParams.retireWidth) {
+      val trace_ingress = Module(new TraceCoreIngress(traceIngressParams))
+      // TODO: This is broken with vectors
+      trace_ingress.io.in.valid := rob.io.commit.arch_valids(i).asUInt
+      trace_ingress.io.in.taken := rob.io.commit.uops(i).taken
+      trace_ingress.io.in.is_branch := rob.io.commit.uops(i).is_br
+      trace_ingress.io.in.is_jal := rob.io.commit.uops(i).is_jal
+      trace_ingress.io.in.is_jalr := rob.io.commit.uops(i).is_jalr
+      trace_ingress.io.in.insn := rob.io.commit.debug_insts(i)
+      trace_ingress.io.in.pc := rob.io.commit.uops(i).debug_pc
+      trace_ingress.io.in.is_compressed := rob.io.commit.uops(i).is_rvc      
+      trace_ingress.io.in.interrupt := rob.io.com_xcpt.valid && rob.io.com_xcpt.bits.cause(xLen - 1)
+      trace_ingress.io.in.exception := rob.io.com_xcpt.valid && !rob.io.com_xcpt.bits.cause(xLen - 1)
+      trace_ingress.io.in.trap_return := csr.io.trap_return
 
-    trace_ingress.io.in.valid         := rob.io.commit.arch_valids.asUInt.orR
-    trace_ingress.io.in.taken         := rob.io.commit.uops.map(_.taken).reduce(_||_)
-    trace_ingress.io.in.is_branch     := rob.io.commit.uops.map(_.is_br).reduce(_||_)
-    trace_ingress.io.in.is_jal        := rob.io.commit.uops.map(_.is_jal).reduce(_||_)
-    trace_ingress.io.in.is_jalr       := rob.io.commit.uops.map(_.is_jalr).reduce(_||_)
-    trace_ingress.io.in.is_compressed := rob.io.commit.uops.map(_.is_rvc).reduce(_||_)
-    trace_ingress.io.in.insn          := rob.io.commit.debug_insts(0)
-    trace_ingress.io.in.pc            := rob.io.commit.uops(0).debug_pc
-    trace_ingress.io.in.interrupt     := rob.io.com_xcpt.valid && rob.io.com_xcpt.bits.cause(xLen - 1)
-    trace_ingress.io.in.exception     := rob.io.com_xcpt.valid && !rob.io.com_xcpt.bits.cause(xLen - 1)
-    trace_ingress.io.in.trap_return   := csr.io.trap_return
+      io.trace_core_ingress.get.group(i) <> trace_ingress.io.out
+      io.trace_core_ingress.get.priv  := csr.io.status.prv
+      io.trace_core_ingress.get.tval  := csr.io.tval
+      io.trace_core_ingress.get.cause := csr.io.cause
+      io.trace_core_ingress.get.time  := csr.io.time
+    }
 
-    io.trace_core_ingress.get.group(0) <> trace_ingress.io.out
-    io.trace_core_ingress.get.priv  := csr.io.status.prv
-    io.trace_core_ingress.get.tval  := csr.io.tval
-    io.trace_core_ingress.get.cause := csr.io.cause
-    io.trace_core_ingress.get.time  := csr.io.time
   }
 
   if (trace) {
