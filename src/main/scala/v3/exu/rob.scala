@@ -97,6 +97,9 @@ class RobIo(
   // Let the CSRFile stall us (e.g., wfi).
   val csr_stall = Input(Bool())
 
+  // let the trace encoder stall
+  val trace_stall = Input(Bool())
+
   // Flush signals (including exceptions, pipeline replays, and memory ordering failures)
   // to send to the frontend for redirection.
   val flush = Valid(new CommitExceptionSignals)
@@ -406,7 +409,7 @@ class Rob(
     // Commit or Rollback
 
     // Can this instruction commit? (the check for exceptions/rob_state happens later).
-    can_commit(w) := rob_val(rob_head) && !(rob_bsy(rob_head)) && !io.csr_stall
+    can_commit(w) := rob_val(rob_head) && !(rob_bsy(rob_head)) && !io.csr_stall && !io.trace_stall
 
 
     // use the same "com_uop" for both rollback AND commit

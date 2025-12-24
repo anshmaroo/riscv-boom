@@ -91,7 +91,7 @@ class BoomTile private(
 
   // Trace encoder controller
   val trace_encoder_controller = boomParams.traceParams.map { t =>
-    val trace_encoder_controller = LazyModule(new TraceEncoderController(t.encoderBaseAddr, xBytes))
+    val trace_encoder_controller = LazyModule(new TraceEncoderController(t.encoderBaseAddr, xBytes, tileId))
     connectTLSlave(trace_encoder_controller.node, xBytes)
     trace_encoder_controller
   }
@@ -205,7 +205,7 @@ class BoomTileModuleImp(outer: BoomTile) extends BaseTileModuleImp(outer){
     outer.trace_encoder_controller.foreach { lm =>
       outer.trace_encoder.get.module.io.control <> lm.module.io.control
     }
-
+    assert(outer.traceSinkIds != Nil)
     val trace_sink_arbiter = Module(new TraceSinkArbiter(outer.traceSinkIds, 
       use_monitor = outer.boomParams.traceParams.get.useArbiterMonitor, 
       monitor_name = outer.boomParams.uniqueName))

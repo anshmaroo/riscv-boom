@@ -737,6 +737,7 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
   rob.io.enq_partial_stall := dis_stalls.last // TODO come up with better ROB compacting scheme.
   rob.io.debug_tsc := debug_tsc_reg
   rob.io.csr_stall := csr.io.csr_stall
+  rob.io.trace_stall := io.traceStall
 
   // Minor hack: ecall and breaks need to increment the FTQ deq ptr earlier than commit, since
   // they write their PC into the CSR the cycle before they commit.
@@ -1491,6 +1492,7 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
       io.trace_core_ingress.get.tval  := csr.io.tval
       io.trace_core_ingress.get.cause := csr.io.cause
       io.trace_core_ingress.get.time  := csr.io.time
+      io.trace_core_ingress.get.ctx   := 0.U
     }
 
   }
