@@ -1348,77 +1348,20 @@ class BoomCore()(implicit p: Parameters) extends BoomModule
 
 
   if (COMMIT_LOG_PRINTF) {
-    require(COMMIT_LOG_PRINTF, "enableCommitLogPrintf is false for this build")
-    var new_commit_cnt = 0.U
+    // To allow for diffs against spike :/
+    def printf_inst(uop: MicroOp) = {
+      when (uop.is_rvc) {
+        printf("(0x%x)", uop.debug_inst(15,0))
+      } .otherwise {
+        printf("(0x%x)", uop.debug_inst)
+      }
+    }
 
     for (w <- 0 until coreWidth) {
-      val priv = RegNext(csr.io.status.prv) // erets change the privilege. Get the old one
-
-      // To allow for diffs against spike :/
-      def printf_inst(uop: MicroOp) = {
-        when (uop.is_rvc) {
-          printf("(0x%x)", uop.debug_inst(15,0))
-        } .otherwise {
-          printf("(0x%x)", uop.debug_inst)
-        }
-      }
-
-      def printf_dasm_inst(uop: MicroOp) = {
-        when (uop.is_rvc) {
-          printf("DASM(%x)\n", uop.debug_inst(15,0))
-        } .otherwise {
-          printf("DASM(%x)\n", uop.debug_inst)
-        }
-      }
-
       when (rob.io.commit.arch_valids(w)) {
-        printf("0x%x %d 0x%x ",
-          debug_tsc_reg,  
-          priv,
-          Sext(rob.io.commit.uops(w).debug_pc(vaddrBits-1,0), xLen))
-        printf_inst(rob.io.commit.uops(w))
-        when (rob.io.commit.uops(w).dst_rtype === RT_FIX && rob.io.commit.uops(w).ldst =/= 0.U) {
-          printf(" x%d 0x%x ",
-            rob.io.commit.uops(w).ldst,
-            rob.io.commit.debug_wdata(w))
-        } .elsewhen (rob.io.commit.uops(w).dst_rtype === RT_FLT) {
-          printf(" f%d 0x%x ",
-            rob.io.commit.uops(w).ldst,
-            rob.io.commit.debug_wdata(w))
-        } .otherwise {
-          printf(" ")
-        }
-        printf_dasm_inst(rob.io.commit.uops(w))
+        printf("0x%x DASM(%x)\n", rob.io.commit.uops(w).debug_pc, rob.io.commit.uops(w).debug_inst)
       }
-
-      
     }
-  } else if (BRANCH_PRINTF) {
-    val debug_ghist = RegInit(0.U(globalHistoryLength.W))
-    when (rob.io.flush.valid && FlushTypes.useCsrEvec(rob.io.flush.bits.flush_typ)) {
-      debug_ghist := 0.U
-    }
-
-    var new_ghist = debug_ghist
-
-    for (w <- 0 until coreWidth) {
-      when (rob.io.commit.arch_valids(w) &&
-        (rob.io.commit.uops(w).is_br || rob.io.commit.uops(w).is_jal || rob.io.commit.uops(w).is_jalr)) {
-        // for (i <- 0 until globalHistoryLength) {
-        //   printf("%x", new_ghist(globalHistoryLength-i-1))
-        // }
-        // printf("\n")
-        printf("%x %x %x %x %x %x\n",
-          rob.io.commit.uops(w).debug_fsrc, rob.io.commit.uops(w).taken,
-          rob.io.commit.uops(w).is_br, rob.io.commit.uops(w).is_jal,
-          rob.io.commit.uops(w).is_jalr, Sext(rob.io.commit.uops(w).debug_pc(vaddrBits-1,0), xLen))
-
-      }
-      new_ghist = Mux(rob.io.commit.arch_valids(w) && rob.io.commit.uops(w).is_br,
-        Mux(rob.io.commit.uops(w).taken, new_ghist << 1 | 1.U(1.W), new_ghist << 1),
-        new_ghist)
-    }
-    debug_ghist := new_ghist
   }
 
   // TODO: Does anyone want this debugging functionality?

@@ -208,17 +208,18 @@ class BoomTileModuleImp(outer: BoomTile) extends BaseTileModuleImp(outer){
     assert(outer.traceSinkIds != Nil)
     val trace_sink_arbiter = Module(new TraceSinkArbiter(outer.traceSinkIds, 
       use_monitor = outer.boomParams.traceParams.get.useArbiterMonitor, 
-      monitor_name = outer.boomParams.uniqueName))
+      monitor_name = outer.boomParams.uniqueName, in_bytes=4, out_bytes=4))
 
     trace_sink_arbiter.io.target := outer.trace_encoder.get.module.io.control.target
     trace_sink_arbiter.io.in <> outer.trace_encoder.get.module.io.out 
-
+    trace_sink_arbiter.io.in_count <> outer.trace_encoder.get.module.io.out_count
 
     core.io.traceStall := outer.traceAuxSinkNode.bundle.stall || outer.trace_encoder.get.module.io.stall
 
     outer.trace_sinks.zip(outer.traceSinkIds).foreach { case (sink, id) =>
       val index = outer.traceSinkIds.indexOf(id)
       sink.module.io.trace_in <> trace_sink_arbiter.io.out(index)
+      sink.module.io.trace_in_count <> trace_sink_arbiter.io.out_count
     }
   } else {
     core.io.traceStall := outer.traceAuxSinkNode.bundle.stall
